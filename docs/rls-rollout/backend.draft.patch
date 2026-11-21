@@ -1,0 +1,126 @@
+--- a/backend/postgres_store.py
++++ b/backend/postgres_store.py
+@@ -85,6 +85,17 @@
+         except (SQLAlchemyError, PsycopgError, OSError, ValueError, ValidationError):
+             raise DatabaseUnavailable("PostgreSQL işlemi tamamlanamadı.") from None
+ 
++    @asynccontextmanager
++    async def application_transaction(self, user_id: UUID):
++        if not isinstance(user_id, UUID) or not user_id.int:
++            raise DatabaseUnavailable("Doğrulanmış başvuru sahibi gerekli.")
++        async with self.transaction() as connection:
++            await connection.execute(
++                text("SELECT set_config('internship_tracker.user_id', :user_id, true)"),
++                {"user_id": str(user_id)},
++            )
++            yield connection
++
+     async def initialize(self):
+         async with self.transaction() as connection:
+             await connection.execute(CreateSchema(SCHEMA, if_not_exists=True))
+@@ -106,6 +117,32 @@
+             """))
+             if not result.scalar_one():
+                 raise DatabaseUnavailable("Başvuru sahipliği migration'ı gerekli.")
++            runtime = await connection.execute(text("""
++                SELECT current_user = 'internship_tracker_backend'
++                    AND session_user = current_user
++                    AND NOT pg_has_role(c.relowner, 'MEMBER')
++                    AND NOT EXISTS (
++                        SELECT FROM pg_roles r
++                        WHERE (r.rolsuper OR r.rolbypassrls)
++                          AND pg_has_role(r.oid, 'MEMBER')
++                    )
++                    AND row_security_active(c.oid)
++                    AND (
++                        SELECT count(*) = 4 AND count(*) FILTER (
++                            WHERE polroles = ARRAY[(SELECT oid FROM pg_roles WHERE rolname = current_user)]
++                              AND (polname, polcmd::text) IN (
++                                  ('applications_backend_select', 'r'),
++                                  ('applications_backend_insert', 'a'),
++                                  ('applications_backend_update', 'w'),
++                                  ('applications_backend_delete', 'd')
++                              )
++                        ) = 4
++                        FROM pg_policy WHERE polrelid = c.oid
++                    )
++                FROM pg_class c WHERE c.oid = 'internship_tracker.applications'::regclass
++            """))
++            if not runtime.scalar_one():
++                raise DatabaseUnavailable("Backend rolü veya başvuru RLS politikaları doğrulanamadı.")
+ 
+     async def check(self):
+         async with self.transaction() as connection:
+@@ -118,7 +155,7 @@
+             raise DatabaseUnavailable("PostgreSQL bağlantı havuzu kapatılamadı.") from None
+ 
+     async def list(self, user_id: UUID) -> list[Application]:
+-        async with self.transaction() as connection:
++        async with self.application_transaction(user_id) as connection:
+             result = await connection.execute(
+                 select(applications).where(applications.c.user_id == user_id).order_by(applications.c.created_order)
+             )
+@@ -128,7 +165,7 @@
+         key = database_id(id)
+         if key is None:
+             return None
+-        async with self.transaction() as connection:
++        async with self.application_transaction(user_id) as connection:
+             result = await connection.execute(select(applications).where(
+                 applications.c.id == key, applications.c.user_id == user_id,
+             ))
+@@ -137,7 +174,7 @@
+ 
+     async def create(self, application: Application, user_id: UUID) -> Application:
+         values = database_values(application.model_dump(exclude={"id"}))
+-        async with self.transaction() as connection:
++        async with self.application_transaction(user_id) as connection:
+             result = await connection.execute(
+                 insert(applications).values(id=UUID(application.id), user_id=user_id, **values).returning(applications)
+             )
+@@ -149,7 +186,7 @@
+             return None
+         if not changes:
+             return await self.get(id, user_id)
+-        async with self.transaction() as connection:
++        async with self.application_transaction(user_id) as connection:
+             result = await connection.execute(
+                 update(applications).where(applications.c.id == key, applications.c.user_id == user_id)
+                 .values(**database_values(changes)).returning(applications)
+@@ -161,7 +198,7 @@
+         key = database_id(id)
+         if key is None:
+             return False
+-        async with self.transaction() as connection:
++        async with self.application_transaction(user_id) as connection:
+             result = await connection.execute(
+                 delete(applications).where(
+                     applications.c.id == key, applications.c.user_id == user_id,
+--- a/backend/main.py
++++ b/backend/main.py
+@@ -29,7 +29,7 @@
+             yield
+         except DatabaseUnavailable:
+             raise DatabaseUnavailable(
+-                "PostgreSQL başlatılamadı. DATABASE_URL, TLS ve şema kurulumunu kontrol edin."
++                "PostgreSQL başlatılamadı. Bağlantıyı, şemayı ve sınırlı RLS backend rolünü kontrol edin."
+             ) from None
+         finally:
+             await store.close()
+--- a/backend/test_postgres.py
++++ b/backend/test_postgres.py
+@@ -50,8 +50,12 @@
+                     await store.update(record.id, {"status": "Ret"}, user)
+                     await store.delete(record.id, user)
+                     await store.create(record, user)
+-                statements = [call.args[0].compile(dialect=postgresql.dialect()) for call in connection.execute.await_args_list]
+-                self.assertEqual(len(statements), 5)
++                calls = connection.execute.await_args_list
++                self.assertEqual(len(calls), 10)
++                for scoped in calls[::2]:
++                    self.assertIn("set_config('internship_tracker.user_id', :user_id, true)", str(scoped.args[0]))
++                    self.assertEqual(scoped.args[1], {"user_id": str(user)})
++                statements = [call.args[0].compile(dialect=postgresql.dialect()) for call in calls[1::2]]
+                 for query in statements[:4]:
+                     self.assertRegex(str(query), r"WHERE .*applications\.user_id =")
+                     self.assertIn(user, query.params.values())

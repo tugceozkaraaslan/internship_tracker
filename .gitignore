@@ -1,0 +1,61 @@
+
+# ==========================================
+# Internship Tracker - Git Ignore
+# ==========================================
+
+# Node.js
+node_modules/
+dist/
+.vite/
+coverage/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Database backups and local data
+.db-backups/
+*.dpapi
+*.sqlite
+*.sqlite3
+*.db
+
+# Local logs and temporary files
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+
+# Operating system
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE / Editor
+.vscode/
+.idea/
+
+# Local certificates and private keys
+*.pem
+*.key
+*.p12
+*.pfx

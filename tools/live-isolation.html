@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yerel API izolasyon testi</title>
+  <style>
+    body { font: 1rem/1.6 system-ui, sans-serif; max-width: 42rem; padding: 1.5rem; margin: auto; }
+    textarea, button { font: inherit; }
+    label, textarea { display: block; }
+    textarea { box-sizing: border-box; width: 100%; margin-block: .5rem 1rem; }
+    button { padding: .35rem .65rem; }
+    pre { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Yerel API izolasyon testi</h1>
+  <p>Bu sayfayı uygulamaya farklı hesaplarla giriş yapmış iki ayrı tarayıcı profilinde aç. Bu sayfa yalnızca mevcut oturumu okur ve yerel API’ye GET isteği gönderir.</p>
+  <p>A profilinde ilk düğmeye bas. Üretilen test referansını B profiline yapıştır ve ikinci düğmeye bas. Referans, oturum tokenı içermez.</p>
+  <button id="owner" disabled>A · Kendi kaydımı doğrula</button>
+  <label for="reference">Test referansı</label>
+  <textarea id="reference" rows="3" autocomplete="off" spellcheck="false"></textarea>
+  <button id="other" disabled>B · Erişim ayrımını doğrula</button>
+  <pre id="result" aria-live="polite"></pre>
+  <script type="module">
+    import { CheckError, checkIsolation, isLoopback, storedSession } from './live-isolation.js';
+
+    const result = document.querySelector('#result');
+    const reference = document.querySelector('#reference');
+    const owner = document.querySelector('#owner');
+    const other = document.querySelector('#other');
+    const report = message => { result.textContent += message + '\n'; };
+
+    if (import.meta.env.DEV && isLoopback(location.hostname) && import.meta.env.VITE_DATA_MODE === 'api') {
+      owner.disabled = other.disabled = false;
+      owner.onclick = () => run('A');
+      other.onclick = () => run('B');
+    } else {
+      report('Bu araç yalnızca yerel Vite geliştirme sunucusunda, API modunda çalışır.');
+    }
+
+    async function run(role) {
+      owner.disabled = other.disabled = true;
+      result.textContent = '';
+      if (role === 'A') reference.value = '';
+      try {
+        const output = await checkIsolation({
+          role, reference: reference.value, report,
+          session: storedSession(localStorage, import.meta.env.VITE_SUPABASE_URL?.trim()),
+          apiUrl: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000',
+        });
+        if (role === 'A') reference.value = output;
+        report('Test başarılı.');
+      } catch (error) {
+        report(error instanceof CheckError ? error.message : 'Test tamamlanamadı. Yanıt veya yerel yapılandırma beklenen biçimde değil.');
+      } finally {
+        owner.disabled = other.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>
