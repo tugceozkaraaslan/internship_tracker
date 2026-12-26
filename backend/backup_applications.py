@@ -57,6 +57,8 @@ def snapshot() -> tuple[dict, dict]:
     options["connect_timeout"] = 5
     with psycopg.connect(**options) as conn, conn.cursor() as cur:
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        # Fail if RLS would filter the snapshot taken by a restricted login.
+        cur.execute("SET LOCAL row_security = off")
         cur.execute("""
             SELECT c.relrowsecurity, c.relforcerowsecurity,
                    r.rolsuper OR r.rolbypassrls, pg_has_role(c.relowner, 'USAGE'),

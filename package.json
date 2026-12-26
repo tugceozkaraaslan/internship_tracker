@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
+    "build:hosted": "vite build --mode hosted",
+    "test:e2e": "playwright test",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test src/lib/*.test.js"
   },
@@ -18,6 +20,7 @@
     "tailwindcss": "^4.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@vitejs/plugin-react": "^4.5.0",
     "vite": "^6.3.0"
   }

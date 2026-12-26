@@ -5,6 +5,9 @@ from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 
+from .auth import valid_auth_config
+from .postgres_store import parse_database_url
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -15,6 +18,7 @@ class Settings:
     database_url: str = field(default="", repr=False)
     supabase_url: str = ""
     supabase_publishable_key: str = field(default="", repr=False)
+    production: bool = False
 
 
 def load_settings() -> Settings:
@@ -24,11 +28,16 @@ def load_settings() -> Settings:
     def value(key: str, default: str) -> str:
         return os.environ.get(key, file_values.get(key) or default).strip()
 
-    host = value("TRACKER_HOST", defaults.host)
-    if host not in {"127.0.0.1", "localhost", "::1"}:
+    environment = value("TRACKER_ENV", "development")
+    if environment not in {"development", "production"}:
+        raise ValueError("TRACKER_ENV development veya production olmalıdır.")
+    production = environment == "production"
+    host = value("TRACKER_HOST", "0.0.0.0" if production else defaults.host)
+    if host not in {"127.0.0.1", "localhost", "::1"} and not (production and host == "0.0.0.0"):
         raise ValueError("TRACKER_HOST yerel bir loopback adresi olmalıdır.")
 
-    port = int(value("TRACKER_PORT", str(defaults.port)))
+    port = int(value("PORT", value("TRACKER_PORT", str(defaults.port))) if production
+               else value("TRACKER_PORT", str(defaults.port)))
     if not 1 <= port <= 65535:
         raise ValueError("TRACKER_PORT 1 ile 65535 arasında olmalıdır.")
 
@@ -53,12 +62,25 @@ def load_settings() -> Settings:
     if data_store not in {"memory", "postgres"}:
         raise ValueError("DATA_STORE memory veya postgres olmalıdır.")
 
+    database_url = value("DATABASE_URL", "")
+    project_url = value("SUPABASE_URL", "").rstrip("/")
+    public_key = value("SUPABASE_PUBLISHABLE_KEY", "")
+    if production:
+        if data_store != "postgres" or not database_url:
+            raise ValueError("Production ortamı kalıcı PostgreSQL bağlantısı gerektirir.")
+        if parse_database_url(database_url).query["sslmode"] != "verify-full":
+            raise ValueError("Production DATABASE_URL sslmode=verify-full gerektirir.")
+        if not origins or any(urlsplit(origin).scheme != "https" for origin in origins):
+            raise ValueError("Production için HTTPS frontend origin gerekli.")
+        if not valid_auth_config(project_url, public_key):
+            raise ValueError("Production Supabase Auth ayarları eksik veya geçersiz.")
     return Settings(
         host=host,
         port=port,
         cors_origins=origins,
         data_store=data_store,
-        database_url=value("DATABASE_URL", ""),
-        supabase_url=value("SUPABASE_URL", ""),
-        supabase_publishable_key=value("SUPABASE_PUBLISHABLE_KEY", ""),
+        database_url=database_url,
+        supabase_url=project_url,
+        supabase_publishable_key=public_key,
+        production=production,
     )

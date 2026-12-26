@@ -37,6 +37,7 @@ class ApplicationApiTests(unittest.IsolatedAsyncioTestCase):
         health = await self.client.get("/health")
         self.assertEqual(health.status_code, 200)
         self.assertEqual(health.json(), {"status": "ok"})
+        self.assertEqual(health.headers["Cache-Control"], "no-store")
         listing = await self.client.get("/applications")
         self.assertEqual(listing.status_code, 200)
         self.assertEqual(listing.json(), [])

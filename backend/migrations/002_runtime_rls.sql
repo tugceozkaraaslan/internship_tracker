@@ -1,4 +1,4 @@
--- REVIEW ONLY. Do not apply without approval. Leaves the runtime role NOLOGIN.
+-- Apply once, after 001 and a verified backup. Provision LOGIN separately.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

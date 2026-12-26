@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -29,7 +30,7 @@ def create_app(settings: Settings) -> FastAPI:
             yield
         except DatabaseUnavailable:
             raise DatabaseUnavailable(
-                "PostgreSQL başlatılamadı. DATABASE_URL, TLS ve şema kurulumunu kontrol edin."
+                "PostgreSQL başlatılamadı. Bağlantıyı, şemayı ve sınırlı RLS backend rolünü kontrol edin."
             ) from None
         finally:
             await store.close()
@@ -49,9 +50,19 @@ def create_app(settings: Settings) -> FastAPI:
     )
     not_found = {404: {"description": "Başvuru bulunamadı."}}
 
+    @app.middleware("http")
+    async def response_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
     @app.exception_handler(DatabaseUnavailable)
     async def database_error(request: Request, error: DatabaseUnavailable) -> JSONResponse:
-        return JSONResponse(status_code=503, content={"detail": str(error)})
+        logging.getLogger("uvicorn.error").warning("Başvuru veritabanı kullanılamıyor.")
+        return JSONResponse(status_code=503, content={"detail": "PostgreSQL işlemi tamamlanamadı."})
 
     def require_application(application: Application | None) -> Application:
         if application is None:
@@ -98,5 +109,6 @@ if __name__ == "__main__":
 
     from .event_loop import run_backend
 
-    server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, workers=1))
+    server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port,
+                                          workers=1, access_log=not settings.production))
     run_backend(server.serve())

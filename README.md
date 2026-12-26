@@ -4,10 +4,10 @@ Staj ve iş başvurularını takip etmek için tamamen Türkçe, responsive Reac
 
 ## Çalıştırma
 
-Node.js 20.19+ veya 22.12+ kullanın.
+Node.js 24 ve npm kullanın. API için ayrıca Python 3.12 gerekir.
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
@@ -24,7 +24,7 @@ npm run preview
 ## FastAPI modunu açma
 
 1. [Backend kurulumunu](backend/README.md) tamamla ve proje kökünden ayrı bir terminalde `.\.venv\Scripts\python.exe -m backend.main` komutunu çalıştır.
-2. Proje kökündeki `.env.example` dosyasını `.env.local` olarak kopyala. `VITE_DATA_MODE=api`, `VITE_API_URL=http://127.0.0.1:8000`, `VITE_SUPABASE_URL` ve `VITE_SUPABASE_PUBLISHABLE_KEY` değerlerini ayarla. PostgreSQL kullanıyorsan [sahiplik migration'ını](backend/README.md#auth-ve-migration-onayı) önce incele.
+2. Proje kökündeki `.env.example` dosyasını yalnızca yerel ayar dosyası yoksa `.env.local` olarak kopyala. `VITE_DATA_MODE=api`, `VITE_API_URL=http://127.0.0.1:8000`, `VITE_SUPABASE_URL` ve `VITE_SUPABASE_PUBLISHABLE_KEY` değerlerini ayarla. PostgreSQL kullanıyorsan [sahiplik migration'ını](backend/README.md#auth-ve-migration-onayı) önce incele.
 3. Vite’ı yeniden başlat ve `http://127.0.0.1:5173` adresini aç. FastAPI bu origin'e varsayılan olarak izin verir. Vite başka bir portta çalışıyorsa backend ayarına tam origin'i ekle.
 
 Yerel moda dönmek için `VITE_DATA_MODE=local` ayarla ve Vite’ı yeniden başlat. Üretim çıktısı için mod ve adres build sırasında okunur. `VITE_*` değişkenleri tarayıcıya açıktır. Bu ayarlara gizli değer koyma.
@@ -56,6 +56,34 @@ FastAPI varsayılan olarak RAM kullanır ve yeniden başladığında RAM kayıtl
 
 Yerel modda kayıtlar bu tarayıcıda `internship-tracker.applications.v1` anahtarında saklanır. Tarayıcı verilerini temizlemek yerel kayıtları siler. Tarayıcı depolaması engelliyse veya doluysa kayıt hatası gösterilir. Bozuk veri okunursa yeniden deneme veya açık onayla sıfırlama sunulur. Yerel modda sekmeler ve cihazlar arasında eşitleme yoktur.
 
-## Sonraki aşama
+## API kurulumu, test ve dağıtım
 
-PostgreSQL modu yerel geliştirme içindir. Kullanıcı kimliği, kullanıcı bazlı erişim ve veri taşıma sonraki aşamalara bırakılmıştır.
+Windows üzerinde proje kökünde aşağıdaki komutları çalıştır. Linux veya macOS'ta Python yolu `.venv/bin/python` olur. Mevcut bir sanal ortamı yeniden kullanabilirsin.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.lock
+.\.venv\Scripts\python.exe -m unittest discover -s backend -t . -v
+```
+
+Yerel bir API denemesi için `backend/.env.example` içindeki örnekleri kendi geliştirme ortamına uyarlayıp `backend/.env` dosyasında tut. `DATA_STORE=memory` ile de API girişi Supabase Auth gerektirir. Sunucu, kullanıcı verisi okuyan her istekte Auth servisine danışır. Kalıcı depoda FastAPI → SQLAlchemy Core → psycopg → PostgreSQL zinciri kullanılır. Yeni veritabanında temel tablo ve sırasıyla 001 ile 002 migration gerekir. Mevcut veritabanı için önce şema ve yedek kontrol edilir. Ayrıntılar [backend rehberinde](backend/README.md) ve [dağıtım rehberinde](docs/DEPLOYMENT.md).
+
+| Ayar | Yeri | İşlev |
+|---|---|---|
+| `VITE_DATA_MODE`, `VITE_API_URL` | Frontend | `local` veya `api` ve FastAPI origin adresi |
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | Frontend | Tarayıcıya açık proje adresi ve publishable anahtar |
+| `TRACKER_ENV`, `DATA_STORE` | Backend | `development` / `production` ve `memory` / `postgres` |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Backend | Frontend ile aynı Auth projesi |
+| `DATABASE_URL` | Backend gizli ayarı | Sınırlı DB rolüne ait bağlantı URI’si. Production için doğrulanmış TLS |
+| `TRACKER_CORS_ORIGINS` | Backend | Virgülle ayrılmış tam frontend origin adresleri |
+| `TRACKER_HOST`, `TRACKER_PORT`, `PORT` | Backend | Yerel adres ve port. Production profilinde platformun `PORT` değeri öncelikli |
+
+Tarayıcı testi iki geçici loopback sunucusu açar. Sentetik Auth ve bellek deposuyla çalışır. Özel bir DB veya Supabase hesabı gerekmez.
+
+```powershell
+$env:TRACKER_TEST_PYTHON = (Resolve-Path .venv/Scripts/python.exe).Path
+npx playwright install chromium
+npm run test:e2e
+```
+
+Üretim frontend'i için dört `VITE_*` ayarını tanımlayıp `npm run build:hosted` çalıştır. Çıktı `dist/` dizinidir. Render `python -m backend.main` ile API’yi başlatır. Şema değişiklikleri manuel uygulanır. Platform ayarları, maliyetler, yedek ve geri dönüş adımları [dağıtım rehberinde](docs/DEPLOYMENT.md). Başlangıç bulguları [proje denetiminde](docs/PROJECT_AUDIT.md), test sonuçları ve kalan yayın koşulları [nihai raporda](docs/FINAL_REPORT.md).

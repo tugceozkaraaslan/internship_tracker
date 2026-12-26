@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createApplicationApi } from '../services/applicationApi.js';
 import { clearApplications, loadApplications, saveApplications } from '../services/applicationStorage.js';
 
-const apiMode = import.meta.env.VITE_DATA_MODE === 'api';
+import { apiMode } from '../services/supabaseAuth.js';
 
 export default function useApplications(notify, getAccessToken, onUnauthorized) {
   const api = useMemo(() => createApplicationApi(

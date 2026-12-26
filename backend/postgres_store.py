@@ -85,6 +85,17 @@ class PostgresStore:
         except (SQLAlchemyError, PsycopgError, OSError, ValueError, ValidationError):
             raise DatabaseUnavailable("PostgreSQL işlemi tamamlanamadı.") from None
 
+    @asynccontextmanager
+    async def application_transaction(self, user_id: UUID):
+        if not isinstance(user_id, UUID) or not user_id.int:
+            raise DatabaseUnavailable("Doğrulanmış başvuru sahibi gerekli.")
+        async with self.transaction() as connection:
+            await connection.execute(
+                text("SELECT set_config('internship_tracker.user_id', :user_id, true)"),
+                {"user_id": str(user_id)},
+            )
+            yield connection
+
     async def initialize(self):
         async with self.transaction() as connection:
             await connection.execute(CreateSchema(SCHEMA, if_not_exists=True))
@@ -106,6 +117,50 @@ class PostgresStore:
             """))
             if not result.scalar_one():
                 raise DatabaseUnavailable("Başvuru sahipliği migration'ı gerekli.")
+            runtime = await connection.execute(text("""
+                WITH expected AS (
+                    SELECT $policy$(user_id = (NULLIF(current_setting('internship_tracker.user_id'::text, true), ''::text))::uuid)$policy$ AS owner_rule
+                )
+                SELECT current_user = 'internship_tracker_backend'
+                    AND session_user = current_user
+                    AND NOT EXISTS (
+                        SELECT FROM pg_roles r WHERE r.rolname = current_user
+                        AND (r.rolcreaterole OR r.rolcreatedb OR r.rolreplication)
+                    )
+                    AND NOT has_table_privilege(c.oid, 'TRUNCATE')
+                    AND NOT EXISTS (
+                        SELECT FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
+                        WHERE r.rolname = current_user
+                    )
+                    AND NOT pg_has_role(c.relowner, 'MEMBER')
+                    AND NOT EXISTS (
+                        SELECT FROM pg_roles r
+                        WHERE (r.rolsuper OR r.rolbypassrls)
+                          AND pg_has_role(r.oid, 'MEMBER')
+                    )
+                    AND row_security_active(c.oid)
+                    AND (
+                        SELECT count(*) = 4 AND count(*) FILTER (
+                            WHERE polroles = ARRAY[(SELECT oid FROM pg_roles WHERE rolname = current_user)]
+                              AND polpermissive
+                              AND pg_get_expr(polqual, polrelid) IS NOT DISTINCT FROM
+                                  CASE WHEN polcmd IN ('r','w','d') THEN expected.owner_rule END
+                              AND pg_get_expr(polwithcheck, polrelid) IS NOT DISTINCT FROM
+                                  CASE WHEN polcmd IN ('a','w') THEN expected.owner_rule END
+                              AND (polname, polcmd::text) IN (
+                                  ('applications_backend_select', 'r'),
+                                  ('applications_backend_insert', 'a'),
+                                  ('applications_backend_update', 'w'),
+                                  ('applications_backend_delete', 'd')
+                              )
+                        ) = 4
+                        FROM pg_policy WHERE polrelid = c.oid
+                    )
+                FROM pg_class c CROSS JOIN expected
+                WHERE c.oid = 'internship_tracker.applications'::regclass
+            """))
+            if not runtime.scalar_one():
+                raise DatabaseUnavailable("Backend rolü veya başvuru RLS politikaları doğrulanamadı.")
 
     async def check(self):
         async with self.transaction() as connection:
@@ -118,7 +173,7 @@ class PostgresStore:
             raise DatabaseUnavailable("PostgreSQL bağlantı havuzu kapatılamadı.") from None
 
     async def list(self, user_id: UUID) -> list[Application]:
-        async with self.transaction() as connection:
+        async with self.application_transaction(user_id) as connection:
             result = await connection.execute(
                 select(applications).where(applications.c.user_id == user_id).order_by(applications.c.created_order)
             )
@@ -128,7 +183,7 @@ class PostgresStore:
         key = database_id(id)
         if key is None:
             return None
-        async with self.transaction() as connection:
+        async with self.application_transaction(user_id) as connection:
             result = await connection.execute(select(applications).where(
                 applications.c.id == key, applications.c.user_id == user_id,
             ))
@@ -137,7 +192,7 @@ class PostgresStore:
 
     async def create(self, application: Application, user_id: UUID) -> Application:
         values = database_values(application.model_dump(exclude={"id"}))
-        async with self.transaction() as connection:
+        async with self.application_transaction(user_id) as connection:
             result = await connection.execute(
                 insert(applications).values(id=UUID(application.id), user_id=user_id, **values).returning(applications)
             )
@@ -149,7 +204,7 @@ class PostgresStore:
             return None
         if not changes:
             return await self.get(id, user_id)
-        async with self.transaction() as connection:
+        async with self.application_transaction(user_id) as connection:
             result = await connection.execute(
                 update(applications).where(applications.c.id == key, applications.c.user_id == user_id)
                 .values(**database_values(changes)).returning(applications)
@@ -161,7 +216,7 @@ class PostgresStore:
         key = database_id(id)
         if key is None:
             return False
-        async with self.transaction() as connection:
+        async with self.application_transaction(user_id) as connection:
             result = await connection.execute(
                 delete(applications).where(
                     applications.c.id == key, applications.c.user_id == user_id,
