@@ -36,7 +36,8 @@ Aşağıdaki görüntüler 27 Aralık 2026'da canlı Vercel sürümünden alınd
 
 ### Genel bakış
 
-![Internship Tracker genel bakış ve başvuru istatistikleri](docs/screenshots/dashboard.jpg)
+<img width="1902" height="986" alt="image" src="https://github.com/user-attachments/assets/bbf65334-3bb9-46d7-9d4a-fedba5162434" />
+
 
 *Tıklanabilir istatistik kartları, durum dağılımı ve başvuru araması.*
 
