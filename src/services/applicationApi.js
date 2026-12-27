@@ -13,6 +13,7 @@ class ApplicationApiError extends Error {
 async function errorMessage(response) {
   if (response.status === 401) return 'Oturum doğrulanamadı. Yeniden giriş yapın.';
   if (response.status === 404) return 'Başvuru sunucuda bulunamadı.';
+  if (response.status === 503) return 'Servis geçici olarak kullanılamıyor. Biraz sonra yeniden deneyin.';
   if (response.status === 422) {
     const body = await response.json().catch(() => null);
     const fields = Array.isArray(body?.detail)
@@ -44,6 +45,7 @@ export function createApplicationApi(baseUrl, getAccessToken, onUnauthorized) {
     try {
       response = await fetch(`${baseUrl.replace(/\/+$/, '')}${path}`, {
         method,
+        redirect: 'error',
         signal,
         headers,
         body: body ? JSON.stringify(payload(body)) : undefined,
@@ -54,10 +56,6 @@ export function createApplicationApi(baseUrl, getAccessToken, onUnauthorized) {
     }
 
     if (response.status === 401) onUnauthorized?.(token);
-    if (response.status === 503) {
-      const error = await response.clone().json().catch(() => null);
-      if (error?.detail?.code === 'AUTH_UNAVAILABLE') onUnauthorized?.(token, error.detail.message);
-    }
     if (!response.ok) throw new ApplicationApiError(await errorMessage(response), response.status);
     if (response.status === 204) return;
     try {

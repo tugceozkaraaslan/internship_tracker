@@ -8,7 +8,7 @@ Python 3.12 veya üzeriyle proje kökünden çalıştır. Mevcut bir `.venv` var
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.lock
 .\.venv\Scripts\python.exe -m backend.main
 ```
 
@@ -35,7 +35,8 @@ Varsayılan değerler kodda tanımlıdır. Değiştirmek için `backend/.env.exa
 
 | Değişken | İşlev |
 |---|---|
-| `TRACKER_HOST` | Dinleme adresi. Varsayılan `127.0.0.1`. |
+| `TRACKER_ENV` | Yerelde `development`, Render üzerinde `production`. |
+| `TRACKER_HOST` | Yerelde `127.0.0.1`, production profilinde varsayılan `0.0.0.0`. Render `PORT` değerini sağlar. |
 | `TRACKER_PORT` | Dinleme portu. Varsayılan `8000`. |
 | `TRACKER_CORS_ORIGINS` | Tarayıcı isteklerine izin verilen, virgülle ayrılmış tam origin adresleri. Varsayılan Vite adresi `http://127.0.0.1:5173`. |
 | `DATA_STORE` | `memory` (varsayılan) veya `postgres`. |
@@ -43,7 +44,7 @@ Varsayılan değerler kodda tanımlıdır. Değiştirmek için `backend/.env.exa
 | `SUPABASE_URL` | Auth için Supabase proje adresi. |
 | `SUPABASE_PUBLISHABLE_KEY` | Aynı projenin publishable anahtarı. |
 
-Vite farklı bir portta başlarsa tarayıcıdaki tam adresi CORS listesine ekle. CORS bir kimlik doğrulama mekanizması değildir. API yerel kullanım için tasarlanmıştır.
+Vite farklı bir portta başlarsa tarayıcıdaki tam adresi CORS listesine ekle. CORS bir kimlik doğrulama mekanizması değildir. Production profili açık HTTPS origin ve kalıcı PostgreSQL bağlantısı gerektirir.
 
 ## Supabase PostgreSQL kurulumu
 
@@ -61,7 +62,7 @@ Tablo UUID birincil anahtarı ve PostgreSQL `DATE` alanı kullanır. API bunlar�
 
 ## Auth ve migration onayı
 
-1. Mevcut verinin bir yedeğini al ve [sahiplik migration'ını](migrations/001_application_ownership.sql) incele. Bu dosya otomatik çalıştırılmaz. Onaydan sonra Supabase SQL Editor ile bir kez uygula ve backend’i `.\.venv\Scripts\python.exe -m backend.main` komutuyla başlat. PostgreSQL modu sahiplik sütunu, kısıtlar ve RLS hazır olmadan başlatılmaz.
+1. Mevcut verinin bir yedeğini al ve [sahiplik migration'ını](migrations/001_application_ownership.sql) incele. Bu dosya otomatik çalıştırılmaz. Onaydan sonra Supabase SQL Editor ile bir kez uygula ve backend’i `.\.venv\Scripts\python.exe -m backend.main` komutuyla başlat. Bu başlatma adımından önce 002 migration ve sınırlı rol ayarlarını da tamamla. Sıra ve rol kurulumu [dağıtım rehberinde](../docs/DEPLOYMENT.md).
 2. Backend ve frontend ortam dosyalarına aynı projenin adresini ve **publishable** anahtarını yaz. Veritabanı URI’si sadece backend’de kalır. Supabase Auth e-posta sağlayıcısını ve yerel frontend’inin tam adresini Site URL / Redirect URLs ayarlarında yapılandır. Varsayılan Vite adresi `http://127.0.0.1:5173`.
 3. Migration mevcut satır değerlerine dokunmaz. Sahipsiz satırlar `user_id IS NULL` olarak kalır ve hiçbir kullanıcıya görünmez. Sonradan aktarım gerekiyorsa yedek üzerinden kayıt ID’si ile doğrulanmış hesap UUID’sini tek tek eşleştir. Ayrı bir onayla sadece onaylı ID ve halen NULL olan satırlara sahiplik yaz. Belirsiz eşleşmeleri sahipsiz bırak. Tamamı doğrulanmadan genel `NOT NULL` geçişi yapma.
 
@@ -75,7 +76,7 @@ Bağımsız doğrulama için aynı Windows hesabında `.\.venv\Scripts\python.ex
 
 Auth servisi imzayı projenin kendi `/auth/v1/user` uç noktasında doğrular. Backend başarılı yanıtın ardından issuer, audience, zaman, rol, oturum ve kullanıcı claim’lerini kontrol eder. Bu yaklaşım HS256 veya asimetrik anahtarlarla çalışır ve JWKS'ye ihtiyaç duymaz. Bir token için başarısız doğrulama başka bir kimlikle tekrar edilmez.
 
-API, her CRUD sorgusuna doğrulanmış kullanıcı UUID’sini ekler. Tablo RLS’si doğrudan erişim katmanıdır. Migration doğrudan `PUBLIC`, `anon` ve `authenticated` tablo izinlerini kaldırır ve hiçbir RLS politikası eklemez. Şema kullanım izni ayrı değerlendirilir. Mevcut SQLAlchemy rolü RLS’yi atlayabildiği için sahiplik filtresi zorunludur. Yayına geçmeden önce yalnızca gerekli yetkileri taşıyan, tablo sahibi olmayan ve `BYPASSRLS` yetkisi bulunmayan bir backend rolü ile işlem başına kullanıcı kimliğine bağlı RLS tasarlanıp doğrulanmalıdır. Şimdilik API’yi yerel tut.
+API her CRUD sorgusunu doğrulanmış kullanıcıya göre sınırlar. 002 migration dört sahiplik politikası ve ayrı bir çalışma rolü oluşturur. PostgreSQL deposu aynı transaction içinde kullanıcı UUID’sini iletir. Başlangıçta gerçek rol, RLS etkinliği, politika hedefleri ve koşulları denetlenir. Yönetim parolası yalnızca kurulum ve yedekleme oturumlarında kullanılır.
 
 ## Test
 

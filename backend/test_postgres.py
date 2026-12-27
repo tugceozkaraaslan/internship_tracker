@@ -50,8 +50,12 @@ class PostgresConfigurationTests(unittest.TestCase):
                     await store.update(record.id, {"status": "Ret"}, user)
                     await store.delete(record.id, user)
                     await store.create(record, user)
-                statements = [call.args[0].compile(dialect=postgresql.dialect()) for call in connection.execute.await_args_list]
-                self.assertEqual(len(statements), 5)
+                calls = connection.execute.await_args_list
+                self.assertEqual(len(calls), 10)
+                for scoped in calls[::2]:
+                    self.assertIn("set_config('internship_tracker.user_id', :user_id, true)", str(scoped.args[0]))
+                    self.assertEqual(scoped.args[1], {"user_id": str(user)})
+                statements = [call.args[0].compile(dialect=postgresql.dialect()) for call in calls[1::2]]
                 for query in statements[:4]:
                     self.assertRegex(str(query), r"WHERE .*applications\.user_id =")
                     self.assertIn(user, query.params.values())

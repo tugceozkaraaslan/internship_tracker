@@ -72,3 +72,13 @@ test('API Bearer token ile istek yapar, 401 yanıtını yeniden denemez', async 
   assert.equal(rejected, 'fixture-token');
   assert.equal(request.mock.callCount(), 1);
 });
+test('Geçici Auth kesintisinden sonra aynı oturum listeyi yeniden yükleyebilir', async t => {
+  let available = false;
+  t.mock.method(globalThis, 'fetch', async () => available
+    ? Response.json([])
+    : Response.json({ detail: { code: 'AUTH_UNAVAILABLE' } }, { status: 503 }));
+  const api = createApplicationApi('https://test.invalid', async () => 'fixture', () => assert.fail('Oturum reddedildi'));
+  await assert.rejects(api.list(), { status: 503 });
+  available = true;
+  assert.deepEqual(await api.list(), []);
+});

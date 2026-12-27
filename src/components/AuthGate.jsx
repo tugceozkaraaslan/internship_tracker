@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { BriefcaseBusiness, LogIn, UserRoundPlus } from 'lucide-react';
-import App from '../App.jsx';
 import { apiMode, supabase } from '../services/supabaseAuth.js';
 import { isUsableSession, signOutSession, submitCredentials } from '../services/authActions.js';
 
+const App = lazy(() => import('../App.jsx'));
+
 export default function AuthGate() {
+  return <Suspense fallback={<p role="status">Panel yükleniyor…</p>}><SessionGate /></Suspense>;
+}
+
+function SessionGate() {
   if (!apiMode) return <App />;
   if (!supabase) {
     return <AuthLayout><p role="alert">Giriş için Supabase proje adresini ve publishable anahtarını yapılandırın.</p></AuthLayout>;

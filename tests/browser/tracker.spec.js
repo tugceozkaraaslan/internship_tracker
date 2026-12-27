@@ -1,0 +1,78 @@
+import { expect, test } from '@playwright/test';
+import { authStorageKey } from '../../src/services/authStorageKey.js';
+
+test('Kayıt onayı, giriş, başvuru yönetimi, filtreler ve çıkış', async ({ page, request }) => {
+  const consoleErrors = [];
+  page.on('pageerror', error => consoleErrors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  const api = 'http://127.0.0.1:18022';
+  const session = await (await request.get(`${api}/fixture-session`)).json();
+  const calls = [];
+  await page.route('https://test.invalid/auth/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    calls.push(path);
+    if (path.endsWith('/signup')) return route.fulfill({ json: session.user });
+    if (path.endsWith('/token')) return route.fulfill({ json: session });
+    if (path.endsWith('/user')) return route.fulfill({ json: session.user });
+    if (path.endsWith('/logout')) return route.fulfill({ status: 204 });
+    throw new Error(`Beklenmeyen Auth çağrısı ${path}`);
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Yeni hesap oluştur' }).click();
+  await page.getByLabel('E-posta').fill('test@example.invalid');
+  await page.getByLabel('Şifre', { exact: true }).fill('fixture-password');
+  await page.getByRole('button', { name: 'Hesap oluştur', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('E-posta doğrulaması gerekiyor');
+  await page.getByRole('button', { name: /Zaten hesabın/ }).click();
+  await page.getByLabel('Şifre', { exact: true }).fill('fixture-password');
+  await page.getByRole('button', { name: 'Giriş yap', exact: true }).click();
+  await page.getByRole('button', { name: 'Yeni başvuru', exact: true }).click();
+  await page.getByRole('button', { name: 'Başvuruyu kaydet' }).click();
+  await expect(page.locator('#company')).toBeFocused();
+  await expect(page.locator('#company-error')).toBeVisible();
+  await page.locator('#company').fill('Kurgusal Atölye');
+  await page.locator('#position').fill('Stajyer');
+  await page.locator('#country').fill('Türkiye');
+  await page.getByRole('button', { name: 'Başvuruyu kaydet' }).click();
+  await expect(page.locator('tbody')).toContainText('Kurgusal Atölye');
+  await page.reload();
+  await page.getByRole('button', { name: /Atölye başvurusunu düzenle/ }).click();
+  await page.locator('#status').selectOption('Mülakat');
+  await page.getByRole('button', { name: 'Değişiklikleri kaydet' }).click();
+  await expect(page.locator('tbody')).toContainText('Mülakat');
+  await page.getByRole('searchbox').fill('almanya');
+  await expect(page.getByText('Bu filtrelerde başvuru bulunamadı')).toBeVisible();
+  await page.getByRole('searchbox').fill('türkiye');
+  await page.getByLabel('Duruma göre filtrele').selectOption('Mülakat');
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Menüyü aç' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: /Atölye başvurusunu sil/ }).click();
+  await page.getByRole('button', { name: 'Başvuruyu sil', exact: true }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Oturumu kapat' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Giriş yap', exact: true })).toBeVisible();
+  expect(calls).toEqual(expect.arrayContaining(['/auth/v1/signup', '/auth/v1/token', '/auth/v1/logout']));
+  expect(consoleErrors).toEqual([]);
+});
+
+test('Servis kesintisinden sonra oturumu koruyarak listeyi yeniden açar', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:18022';
+  const session = await (await request.get(`${api}/fixture-session`)).json();
+  session.expires_at = Math.floor(Date.now() / 1000) + session.expires_in;
+  await page.addInitScript(({ key, session }) => localStorage.setItem(key, JSON.stringify(session)),
+    { key: authStorageKey('test.invalid'), session });
+  await page.route('https://test.invalid/auth/v1/user', route => route.fulfill({ json: session.user }));
+  const path = `${api}/applications`;
+  await page.route(path, route => route.fulfill({ status: 503, json: { detail: { code: 'AUTH_UNAVAILABLE' } } }));
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('geçici olarak kullanılamıyor');
+  await expect(page.getByRole('button', { name: 'Yeni başvuru', exact: true })).toBeDisabled();
+  await page.unroute(path);
+  await page.getByRole('button', { name: 'Yeniden dene' }).click();
+  await expect(page.getByRole('button', { name: 'Yeni başvuru', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Oturumu kapat' })).toBeVisible();
+});

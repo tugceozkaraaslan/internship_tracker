@@ -12,6 +12,7 @@ function memoryStorage() {
 test('Zorunlu alanları, imkânsız tarihleri ve güvenli olmayan URL protokollerini reddeder', () => {
   assert.deepEqual(validateApplication(valid), {});
   assert.equal(isValidDate('2024-02-29'), true);
+  assert.equal(isValidDate('0000-01-01'), false);
   assert.equal(isValidDate('2026-02-29'), false);
   assert.equal(isValidDate('2026-02-30'), false);
   const errors = validateApplication({ ...valid, company: ' ', position: '', country: '', date: 'bozuk', status: 'Bilinmeyen', url: 'javascript:alert(1)' });

@@ -33,6 +33,16 @@ def decode_segment(segment: str) -> dict:
     return value
 
 
+def valid_auth_config(url: str, key: str) -> bool:
+    try:
+        parsed = urlsplit(url)
+        return bool(parsed.scheme == "https" and parsed.hostname and parsed.port != 0
+                    and url == f"https://{parsed.netloc}" and parsed.username is None
+                    and re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]+", key))
+    except ValueError:
+        return False
+
+
 class SupabaseAuth:
     def __init__(self, url: str, publishable_key: str):
         self.url = url.rstrip("/")
@@ -45,17 +55,7 @@ class SupabaseAuth:
         if len(token) > 8192 or not JWT_FORMAT.fullmatch(token):
             raise unauthorized()
 
-        try:
-            parsed = urlsplit(self.url)
-            configured = (
-                parsed.scheme == "https" and parsed.hostname
-                and self.url == f"https://{parsed.netloc}" and parsed.username is None
-                and self.publishable_key.startswith("sb_publishable_")
-                and self.publishable_key != "sb_publishable_..."
-            )
-        except ValueError:
-            configured = False
-        if not configured:
+        if not valid_auth_config(self.url, self.publishable_key):
             raise unavailable("Supabase Auth ayarları eksik veya geçersiz.")
 
         # The project Auth service verifies the signature for both legacy
